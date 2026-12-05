@@ -133,10 +133,10 @@ export function LoginForm() {
 
   const { errors, isSubmitting } = form.formState;
   return (
-    <Card>
+    <Card className="rounded-3xl p-2 shadow-[0_24px_60px_-30px_oklch(0.5_0.12_40/0.35)]">
       <CardHeader>
-        <CardTitle>Sign in</CardTitle>
-        <CardDescription>Use the credentials your administrator gave you.</CardDescription>
+        <CardTitle className="text-2xl font-bold tracking-tight">Welcome back</CardTitle>
+        <CardDescription>Sign in with the credentials your administrator gave you.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
@@ -181,7 +181,12 @@ export function LoginForm() {
                 {errors.root.message}
               </p>
             )}
-            <Button type="submit" disabled={isSubmitting || status === "loading"}>
+            <Button
+              type="submit"
+              size="lg"
+              className="rounded-xl"
+              disabled={isSubmitting || status === "loading"}
+            >
               {isSubmitting && <Loader2 className="animate-spin" />}
               Sign in
             </Button>
