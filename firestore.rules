@@ -1,0 +1,174 @@
+rules_version = '2';
+
+// TBG Project Tracker — Firestore Security Rules (spec §9).
+// Reads are guarded here; business writes go through the Admin SDK (API routes), which bypasses rules.
+// Only the narrow direct client writes listed in spec §3.1 are allowed.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ─── helpers ────────────────────────────────────────────────────────────
+    function isSignedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isActive() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && me().status == 'active';
+    }
+    function isSuper() { return isActive() && me().isSuperAdmin == true; }
+    function perm(module, action) {
+      return isSuper()
+        || (isActive() && me().effectivePermissions[module][action] == true);
+    }
+    function scope(module) { return isSuper() ? 'all' : me().effectivePermissions[module].scope; }
+    function project(pid) { return get(/databases/$(database)/documents/projects/$(pid)).data; }
+    // Module visibility for a project: scope "all", or a member of it.
+    function sees(module, projectData) {
+      return isSuper()
+        || (perm(module, 'view')
+            && (scope(module) == 'all' || request.auth.uid in projectData.memberIds));
+    }
+
+    // ─── users ──────────────────────────────────────────────────────────────
+    match /users/{uid} {
+      // Basic profiles are needed by everyone for avatars and pickers.
+      allow read: if isActive();
+
+      // Own profile: only display name and picture link. Never role or permissions.
+      allow update: if isActive()
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['fullName', 'photoURL', 'updatedAt'])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 100
+        && (!('photoURL' in request.resource.data)
+            || (request.resource.data.photoURL is string
+                && request.resource.data.photoURL.size() <= 2000
+                && (request.resource.data.photoURL == ''
+                    || request.resource.data.photoURL.matches('^https://[^ ]+$'))))
+        && request.resource.data.updatedAt == request.time;
+
+      match /notifications/{id} {
+        allow read: if isActive() && request.auth.uid == uid;
+        // Mark own notification read — nothing else may change.
+        allow update: if isActive()
+          && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+          && request.resource.data.read is bool;
+      }
+    }
+
+    // ─── roles & lifecycle templates: readable by any active user ───────────
+    match /roles/{id} {
+      allow read: if isActive();
+    }
+    match /lifecycleTemplates/{id} {
+      allow read: if isActive();
+    }
+    match /settings/{id} {
+      allow read: if isActive();
+    }
+    // Audit log of deletions.
+    match /deletions/{id} {
+      allow read: if isSuper() || (perm('activity', 'view') && scope('activity') == 'all');
+    }
+
+    // ─── projects ───────────────────────────────────────────────────────────
+    // List queries for "assigned" scope must use where('memberIds', 'array-contains', uid).
+    match /projects/{pid} {
+      allow read: if isActive() && sees('projects', resource.data);
+
+      match /phases/{id} {
+        allow read: if isActive() && sees('projects', project(pid)) && sees('lifecycle', project(pid));
+      }
+      match /timelineChanges/{id} {
+        allow read: if isActive() && sees('projects', project(pid)) && sees('lifecycle', project(pid));
+      }
+      match /tasks/{taskId} {
+        allow read: if isActive() && sees('projects', project(pid)) && sees('tasks', project(pid));
+        match /updates/{updateId} {
+          allow read: if isActive() && sees('projects', project(pid)) && sees('tasks', project(pid));
+        }
+      }
+    }
+
+    // ─── project chat (the only project data clients write directly) ────────
+    function isMemberOf(pid) { return request.auth.uid in project(pid).memberIds; }
+    function validLinks(l) { return l is list && l.size() <= 10; }
+
+    match /projects/{pid}/messages/{msgId} {
+      allow read: if isActive() && sees('projects', project(pid)) && sees('chat', project(pid));
+
+      allow create: if isActive()
+        && isMemberOf(pid)
+        && perm('chat', 'post')
+        && project(pid).memberRoles[request.auth.uid] != 'viewer'
+        && request.resource.data.keys().hasOnly(['authorId', 'text', 'mentions', 'replyTo', 'links', 'deleted', 'editedAt', 'createdAt'])
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 4000
+        && request.resource.data.mentions is list
+        && request.resource.data.mentions.size() <= 20
+        && validLinks(request.resource.data.links)
+        && request.resource.data.deleted == false
+        && request.resource.data.editedAt == null
+        && request.resource.data.createdAt == request.time;
+
+      // Edit or delete (soft) your own message within 10 minutes.
+      allow update: if isActive()
+        && resource.data.authorId == request.auth.uid
+        && request.time < resource.data.createdAt + duration.value(10, 'm')
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'mentions', 'links', 'editedAt', 'deleted'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 4000
+        && (request.resource.data.deleted == true || request.resource.data.text.size() > 0)
+        && request.resource.data.editedAt == request.time;
+    }
+
+    // Own chat read-marker.
+    match /projects/{pid}/chatReads/{uid} {
+      allow read, write: if isActive()
+        && request.auth.uid == uid
+        && isMemberOf(pid)
+        && (request.method == 'get' || request.method == 'list'
+            || request.resource.data.keys().hasOnly(['lastReadAt']));
+    }
+
+    // ─── issues (+ comments & history) ──────────────────────────────────────
+    match /projects/{pid}/issues/{issueId} {
+      allow read: if isActive() && sees('projects', project(pid)) && sees('issues', project(pid));
+      match /{sub}/{subId} {
+        allow read: if isActive() && sees('projects', project(pid)) && sees('issues', project(pid));
+      }
+    }
+    // My Work: issues assigned to me — query where('assigneeId', '==', uid)
+    match /{path=**}/issues/{issueId} {
+      allow read: if isActive() && resource.data.assigneeId == request.auth.uid;
+    }
+
+    // ─── My Work (collection group) ─────────────────────────────────────────
+    // Queries must be constrained by where('assigneeIds', 'array-contains', uid).
+    match /{path=**}/tasks/{taskId} {
+      allow read: if isActive() && request.auth.uid in resource.data.assigneeIds;
+    }
+
+    // ─── activity (audit log) ───────────────────────────────────────────────
+    // Project feeds query where('projectId', '==', pid); personal feeds where('actorId', '==', uid).
+    match /activity/{id} {
+      allow read: if isSuper()
+        || (perm('activity', 'view') && scope('activity') == 'all')
+        || (perm('reportsEmployee', 'view') && scope('reportsEmployee') == 'all')
+        || (isActive() && resource.data.actorId == request.auth.uid)
+        || (perm('activity', 'view')
+            && resource.data.projectId is string
+            && request.auth.uid in project(resource.data.projectId).memberIds);
+    }
+
+    // ─── everything else: deny by default ───────────────────────────────────
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

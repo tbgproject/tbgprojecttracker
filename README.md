@@ -1,36 +1,169 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TBG Project Tracker
 
-## Getting Started
+Internal, multi-user project lifecycle tracker for TBG. Projects move through lifecycle phases
+(e.g. _Vendor Hunting → Vendor Selection → … → Live_); everyone with access sees the current phase,
+% complete, on-time/late status, who is working on what, open issues, chat and the full history.
+Employee and management reports are built from the same audit log.
 
-First, run the development server:
+**Stack:** Next.js 16 (App Router, TypeScript strict) · Tailwind v4 + shadcn/ui · Firebase Auth
+(email/password) · Cloud Firestore · firebase-admin in Route Handlers · zod · TanStack Table ·
+Recharts · date-fns (Asia/Dhaka) · exceljs · Vercel. No Cloud Functions, no paid services — the
+project runs on the free **Spark** plan. Attachments are links (Drive, OneDrive…), not uploads.
+
+---
+
+## 1. Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.local.example .env.local     # then fill in the values below
+npm run seed:superadmin              # roles, lifecycle templates, first Super Admin
+npm run deploy:rules                 # Firestore security rules
+npm run deploy:indexes               # composite indexes (see §4 if this returns 403)
+npm run dev                          # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Requirements: Node 22+, Java 11+ (only for the Firestore emulator / rules tests).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Firebase console (one-time)
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Authentication → Sign-in method → Email/Password → Enable.**
+2. **Firestore Database → Create database** (production mode, `asia-south1`; the location can't change later).
+3. **Project settings → Service accounts → Generate new private key** → copy `client_email` and
+   `private_key` into `.env.local`. Never commit the JSON file (it's git-ignored).
 
-## Learn More
+## 2. Environment (`.env.local`)
 
-To learn more about Next.js, take a look at the following resources:
+| Variable                                                                 | Where                                | Notes                                                |
+| ------------------------------------------------------------------------ | ------------------------------------ | ---------------------------------------------------- |
+| `NEXT_PUBLIC_FIREBASE_*`                                                 | Project settings → General → Web app | Public; inlined into the browser bundle              |
+| `NEXT_PUBLIC_ENABLE_UPLOADS`                                             | —                                    | `false` (links only; uploads need the Blaze plan)    |
+| `NEXT_PUBLIC_USE_FIREBASE_EMULATORS`                                     | —                                    | `true` to point the browser at local emulators       |
+| `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` / `FIREBASE_PRIVATE_KEY` | Service account                      | **Server only.** Keep the quotes and `\n` in the key |
+| `SUPERADMIN_EMAIL` / `SUPERADMIN_NAME`                                   | —                                    | For `npm run seed:superadmin`                        |
+| `SUPERADMIN_PASSWORD`                                                    | —                                    | Only used if that auth user doesn't exist yet        |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## 3. Seeding
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `npm run seed:superadmin` — idempotent. Creates the Admin / Staff / Employee roles, the three
+  lifecycle templates (Web Project (Vendor-based), Simple, Event) and the Super Admin. Re-running
+  never overwrites edits.
+- `npm run seed:demo` — 5 demo users, 3 projects in different phases with tasks, work updates,
+  issues and a timeline change. It drives the real API, so start the app first:
+  ```bash
+  npm run dev    # other terminal
+  DEMO_PASSWORD='Demo#2026x' npm run seed:demo
+  ```
+  To try it without touching real data, run it against the emulators (see §6).
 
-## Deploy on Vercel
+## 4. Deploying rules and indexes
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+npm run deploy:rules       # uses the service account — no CLI login needed
+npm run deploy:indexes     # composite + collection-group indexes from firestore.indexes.json
+# or, with the Firebase CLI logged in as a project owner:
+npx firebase login
+npx firebase deploy --only firestore:rules,firestore:indexes
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`deploy:indexes` needs the service account to have the **Cloud Datastore Index Admin** role
+(Google Cloud Console → IAM → the `firebase-adminsdk-…` account → _Add another role_). Without
+the indexes, _My Work_, activity feeds and personal reports show a "needs a database index" message
+with a one-click link to create it.
+
+## 5. Deploying to Vercel
+
+1. Import the repo in Vercel (framework: Next.js).
+2. Add every variable from `.env.local` under _Settings → Environment Variables_. Paste
+   `FIREBASE_PRIVATE_KEY` exactly as in `.env.local` (with the `\n` sequences).
+3. Deploy. Add the Vercel domain under Firebase _Authentication → Settings → Authorized domains_.
+
+## 6. Development
+
+| Command                              | What it does                                                              |
+| ------------------------------------ | ------------------------------------------------------------------------- |
+| `npm run dev`                        | Dev server                                                                |
+| `npm run lint` / `npm run typecheck` | ESLint / TypeScript                                                       |
+| `npm test`                           | Unit tests (`src/lib/*.test.ts`: permissions, progress & health, reports) |
+| `npm run test:rules`                 | Firestore rules tests on the emulator (`tests/rules/`)                    |
+| `npm run emulators`                  | Auth (9099) + Firestore (8085) emulators, UI on 4000                      |
+| `npm run format`                     | Prettier                                                                  |
+
+Running the whole app on emulators:
+
+```bash
+npm run emulators                                     # terminal 1
+export FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+SUPERADMIN_PASSWORD='…' npm run seed:superadmin       # terminal 2
+NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true npm run dev
+```
+
+## 7. Architecture
+
+- **Reads:** the browser reads Firestore directly with live listeners; `firestore.rules` protects every read.
+- **Writes:** every business mutation goes through `src/app/api/**` (firebase-admin). Each handler verifies
+  the ID token, loads the caller, checks permissions, validates with the shared zod schema, then writes
+  in one transaction together with an **activity log entry**, recomputed **project roll-ups**
+  (progress, health, current phase, slip, counts) and **notifications**. See `mutateProject()` in
+  `src/lib/server/projects.ts`.
+- **Direct client writes** (rules-checked): chat messages (+ edit/delete own within 10 min), own chat
+  read-marker, marking own notifications read, own display name / avatar colour.
+- **No cron:** time-based roll-ups refresh the first time someone views a project each day
+  (`/api/projects/refresh`); due-soon/overdue reminders are created when a user opens the app.
+- Maths (progress, expected progress, health, forecast, slip) lives in `src/lib/progress.ts`;
+  report aggregation in `src/lib/reports.ts`. Both are pure and unit-tested.
+
+## 8. Adding a permission module
+
+1. Add one entry to `PERMISSION_MODULES` in `src/lib/permissions.ts` (key, label, actions, optional scopes).
+   The admin permission matrix, presets and `useCan()` / `<Can>` pick it up automatically.
+2. Give it sensible defaults in `PRESETS` (Read only / Contributor / Manager / Full).
+3. Check it on the server with `requirePerm()` or `assertProjectAccess()` in the API route.
+4. If it guards reads, add a rule using `perm('<module>', 'view')` / `sees('<module>', …)` in
+   `firestore.rules`, a test in `tests/rules/`, then `npm run deploy:rules`.
+5. Existing roles get `false` for the new actions until an admin enables them in _Admin → Roles_.
+
+## 9. End-to-end manual test checklist
+
+**Users & access**
+
+- [ ] Sign in as the Super Admin. Create an Employee with the _Employee_ role → copy the credentials card.
+- [ ] Sign in as the Employee in a private window → forced to set a new password → lands on the dashboard.
+- [ ] The Employee sees only allowed menu items (no Users / Roles / Templates / Management).
+- [ ] Open `/admin/users` directly as the Employee → "You don't have access".
+- [ ] As Super Admin, give the Employee _Users → View_ → their sidebar shows _Users_ without re-login. Reset to role default → it disappears.
+- [ ] Reset the Employee's password → they're signed out and must change it again. Disable → they can't sign in; history stays.
+- [ ] _Forgot password?_ on the login page sends a reset email.
+
+**Projects & lifecycle**
+
+- [ ] _New project_ → "ICCB Website" from _Web Project (Vendor-based)_ → add the Employee as Member → create.
+- [ ] Lifecycle tab: tick Vendor Hunting deliverables → _Complete_ with a sign-off note → progress shows **5 %** and the current phase becomes **Vendor Selection**.
+- [ ] _Change timeline_: move _Live_ by 7 days with a reason → Gantt shows baseline vs plan, slip **+7d**, history lists the reason.
+- [ ] _Edit phases_: rename, reorder, add a phase; weights must total 100 (_Equalise_ helps).
+- [ ] Team tab: add/remove members, change roles; project status: on hold → resume → archive.
+
+**Tasks & work**
+
+- [ ] Create tasks in the current phase assigned to the Employee (they get a notification).
+- [ ] As the Employee, _My Work_ → _Post update_ with hours and status _Done_ → project % changes live for everyone; activity shows _update.posted_ and _task.completed_.
+- [ ] Board view: drag a card between columns (status changes immediately).
+
+**Issues**
+
+- [ ] Log an issue → assign → resolve with a note (reporter notified) → close → reopen. The drawer history shows each step with who and when.
+
+**Chat & notifications**
+
+- [ ] Post in project chat, `@mention` a teammate → they get a notification that opens the message. Reply, edit within 10 min, delete. Unread divider appears for new messages.
+- [ ] Bell shows unread count; _Mark all read_ works.
+
+**Reports**
+
+- [ ] Employee report → last 30 days for the Employee: per-project counts match the project Activity tab. Expand a project row. Team comparison sorts by column.
+- [ ] Management report: health counts, phase chart, attention list, portfolio table; open a project one-pager.
+- [ ] _Excel_ downloads a workbook (summary + detail). _Print / PDF_ opens an A4 layout with header, date range and generated time.
+
+**General**
+
+- [ ] ⌘K finds projects, my tasks and my issues. Dark mode toggle. On a phone-width window the sidebar becomes a drawer and tables scroll horizontally.
