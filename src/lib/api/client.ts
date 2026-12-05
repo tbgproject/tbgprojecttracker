@@ -43,7 +43,8 @@ export async function api<T = unknown>(
     throw new ApiClientError(
       res.status,
       err?.code ?? "network",
-      err?.message ?? "Request failed. Check your connection and try again.",
+      err?.message ??
+        `Request failed (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""}). Check your connection and try again.`,
       err?.fields,
     );
   }
