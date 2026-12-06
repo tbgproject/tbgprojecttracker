@@ -141,7 +141,7 @@ export const PERMISSION_MODULES = [
   },
   {
     key: "codeSettings",
-    label: "Project code settings",
+    label: "Master codes",
     description: "Project types, companies and phase codes",
     actions: [
       { key: "view", label: "View" },

@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { RequirePermission } from "@/components/auth/require-permission";
-import { CodeSettingsAdmin } from "@/components/admin/code-settings-admin";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Project code settings" };
-
+/** Renamed to Admin → Master codes. */
 export default function ProjectCodesPage() {
-  return (
-    <RequirePermission module="codeSettings" action="view">
-      <CodeSettingsAdmin />
-    </RequirePermission>
-  );
+  redirect("/admin/master-codes");
 }

@@ -16,7 +16,6 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { fmtDateTime, fmtRelative } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -74,7 +73,8 @@ export function NotificationBell() {
             <CheckCheck /> Mark all read
           </Button>
         </div>
-        <ScrollArea className="max-h-[26rem]">
+        {/* Plain scroll box: Radix ScrollArea ignores max-height, so the list spilled out. */}
+        <div className="max-h-[min(26rem,calc(100svh-9rem))] overflow-y-auto overscroll-contain">
           {loading ? (
             <div className="space-y-2 p-4">
               <Skeleton className="h-10" />
@@ -127,7 +127,7 @@ export function NotificationBell() {
               })}
             </ul>
           )}
-        </ScrollArea>
+        </div>
       </PopoverContent>
     </Popover>
   );

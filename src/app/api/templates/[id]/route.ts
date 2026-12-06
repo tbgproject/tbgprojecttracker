@@ -2,7 +2,7 @@ import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { logActivity } from "@/lib/activity";
 import { Errors } from "@/lib/api/errors";
-import { getCaller, handle, parseBody, requirePerm, requireSuper } from "@/lib/api/server";
+import { getCaller, handle, parseBody, requirePerm } from "@/lib/api/server";
 import { recordDeletion } from "@/lib/server/deletions";
 import { templateSchema } from "@/lib/schemas/lifecycle";
 import { resolveTemplatePhases } from "@/lib/server/templates";
@@ -36,11 +36,11 @@ export const PATCH = handle(async (req, ctx: RouteContext<"/api/templates/[id]">
   return { ok: true };
 });
 
-/** Delete a lifecycle template — Super Admin only. Existing projects keep their own copy of the phases. */
+/** Delete a lifecycle template (templates → edit). Existing projects keep their own copy of the phases. */
 export const DELETE = handle(async (req, ctx: RouteContext<"/api/templates/[id]">) => {
   const { id } = await ctx.params;
   const caller = await getCaller(req);
-  requireSuper(caller, "delete templates");
+  requirePerm(caller, "templates", "edit", "delete templates");
   const db = adminDb();
   const ref = db.doc(`lifecycleTemplates/${id}`);
   const snap = await ref.get();

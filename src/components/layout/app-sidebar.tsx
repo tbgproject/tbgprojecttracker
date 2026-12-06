@@ -35,7 +35,8 @@ export function AppSidebar() {
       (i) =>
         !i.requires ||
         (can(i.requires.module, i.requires.action) &&
-          (!i.requires.allScope || scope(i.requires.module) === "all")),
+          (!i.requires.allScope || scope(i.requires.module) === "all")) ||
+        (!!i.requires.orModule && can(i.requires.orModule, "view")),
     ),
   })).filter((g) => g.items.length > 0);
 

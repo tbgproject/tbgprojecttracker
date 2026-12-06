@@ -45,13 +45,15 @@ export function CommandMenu({ variant = "topbar" }: { variant?: "topbar" | "side
       (i) =>
         !i.requires ||
         (can(i.requires.module, i.requires.action) &&
-          (!i.requires.allScope || scope(i.requires.module) === "all")),
+          (!i.requires.allScope || scope(i.requires.module) === "all")) ||
+        (!!i.requires.orModule && can(i.requires.orModule, "view")),
     ),
   })).filter((g) => g.items.length > 0);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
+      // Autofill fires keydown events without a key.
+      if (e.key?.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((o) => !o);
       }

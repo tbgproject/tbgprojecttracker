@@ -717,7 +717,7 @@ function MasterSelect({
           ))}
           {!loading && items.length === 0 && (
             <p className="text-muted-foreground px-2 py-1.5 text-sm">
-              None yet — add them under Admin → Project codes.
+              None yet — add them under Admin → Master codes.
             </p>
           )}
         </SelectContent>

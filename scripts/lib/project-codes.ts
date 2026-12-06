@@ -26,9 +26,15 @@ export type Opts = { dryRun: boolean; log: Log };
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
+/** Dry run: entries that would have been created, so later steps see them like a real run. */
+const pending: Record<CodeMasterKind, Master[]> = { types: [], companies: [], phases: [] };
+
 async function loadMasters(db: Firestore, kind: CodeMasterKind): Promise<Master[]> {
   const snap = await db.collection(CODE_MASTERS[kind].collection).get();
-  return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Master, "id">) }));
+  return [
+    ...snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Master, "id">) })),
+    ...pending[kind],
+  ];
 }
 
 /** 1. Seed entries, matched by code (an admin may have renamed them — never overwritten). */
@@ -43,7 +49,10 @@ export async function seedMasters(db: Firestore, { dryRun, log }: Opts) {
     for (const item of items) {
       if (existing.has(item.code)) continue;
       log(`✓ ${CODE_MASTERS[kind].label.toLowerCase()} ${item.code} · ${item.name} created`);
-      if (dryRun) continue;
+      if (dryRun) {
+        pending[kind].push({ id: `dry-${kind}-${item.code}`, code: item.code, name: item.name });
+        continue;
+      }
       await db.collection(CODE_MASTERS[kind].collection).add({
         ...item,
         isActive: true,
@@ -84,7 +93,8 @@ class PhaseResolver {
     const ref = this.db.collection(CODE_MASTERS.phases.collection).doc();
     const m: Master = { id: ref.id, code, name: name.trim(), isActive: true };
     this.opts.log(`✓ phase ${code} · ${m.name} created (no match by name)`);
-    if (!this.opts.dryRun) {
+    if (this.opts.dryRun) pending.phases.push(m);
+    else {
       await ref.set({
         code,
         name: m.name,

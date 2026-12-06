@@ -1,13 +1,6 @@
-import type { Metadata } from "next";
-import { RequirePermission } from "@/components/auth/require-permission";
-import { TemplatesAdmin } from "@/components/admin/templates-admin";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Lifecycle templates" };
-
+/** Lifecycle templates now live inside Admin → Master codes. */
 export default function TemplatesPage() {
-  return (
-    <RequirePermission module="templates" action="view">
-      <TemplatesAdmin />
-    </RequirePermission>
-  );
+  redirect("/admin/master-codes?tab=templates");
 }

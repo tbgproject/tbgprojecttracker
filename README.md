@@ -123,9 +123,11 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true npm run dev
 
 `2612.01.01.0001.05` = **YYMM** (Project Date) · **Type** · **Company** · **Serial** · **Phase**.
 
-- Masters live in `projectTypes`, `companies`, `phaseMasters` (Admin → _Project codes_, edited like a lifecycle template: code + name rows; permission
-  module `codeSettings`). Codes are 2 digits, unique per master; a code locks once `usageCount > 0`
-  (server-maintained). Entries are deactivated, never deleted.
+- Masters live in `projectTypes`, `companies`, `phaseMasters`. Admin → _Master codes_ holds the three
+  code lists (code + name rows, permission `codeSettings`) and the lifecycle templates (permission
+  `templates`). Codes are 2 digits and unique per list. Nothing is locked: changing a code rebuilds
+  the code of every project using it (old code kept in `codeHistory`). Rows used by a project can be
+  switched off but not removed.
 - The serial comes from `counters/projectSerial`, incremented inside the create-project
   transaction. Scope is `PROJECT_SERIAL_SCOPE` in `src/lib/project-code.ts`
   (`global` | `perYear` | `perCompany`).
@@ -161,7 +163,7 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true npm run dev
 - [ ] New project with Type 01, Company 01, a Dec 2026 date → preview and final code `2612.01.01.0001.01`.
 - [ ] Complete the first phase → code becomes `2612.01.01.0001.02`; the header history lists both.
 - [ ] Create a second project → serial `0002`. ⌘K finds both with `2612.01` and `0001`.
-- [ ] Admin → Project codes: the code field of a used type is locked (tooltip); renaming works.
+- [ ] Admin → Master codes: change company 01 → 99 and save → every project's code shows 99; the old code is in its history.
 
 **Projects & lifecycle**
 

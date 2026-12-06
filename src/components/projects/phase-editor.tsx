@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ConfirmDelete } from "@/components/common/confirm-delete";
 import { UserPicker } from "@/components/users/user-picker";
 import { useCodeMasters } from "@/lib/hooks/use-firestore";
 import { addDaysStr, daysBetween, equaliseWeights, weightsTotal } from "@/lib/progress";
@@ -139,10 +140,15 @@ export function PhaseEditor({
     ]);
   };
 
-  const remove = (rid: string) => {
+  const [confirmRid, setConfirmRid] = useState<string | null>(null);
+  const doRemove = (rid: string) => {
     const next = rows.filter((r) => r.rid !== rid);
     onChange(mode === "wizard" ? reflow(next, 0, projectStart) : next);
   };
+  // Phases that were picked ask first; an empty new row goes straight away.
+  const remove = (rid: string) =>
+    rows.find((r) => r.rid === rid)?.phaseMasterId ? setConfirmRid(rid) : doRemove(rid);
+  const confirmRow = rows.find((r) => r.rid === confirmRid);
 
   const equalise = () => {
     const ws = equaliseWeights(rows.length);
@@ -212,8 +218,18 @@ export function PhaseEditor({
       )}
       {!masters.loading && masters.data.length === 0 && (
         <p className="text-sm text-amber-700 dark:text-amber-400">
-          No phases in the Phase master yet. Add them under Admin → Project codes.
+          No phases in the Phase master yet. Add them under Admin → Master codes.
         </p>
+      )}
+      {confirmRow && (
+        <ConfirmDelete
+          open
+          onOpenChange={(o) => !o && setConfirmRid(null)}
+          title={`Remove phase “${confirmRow.name}”?`}
+          description="Are you sure? The phase is taken out of this list. Nothing is saved until you press Save."
+          confirmLabel="Remove phase"
+          onConfirm={async () => doRemove(confirmRow.rid)}
+        />
       )}
     </div>
   );
@@ -430,7 +446,7 @@ function SortableRow({
   );
 }
 
-/** Phases are picked from the Phase master (Admin → Project codes); the code shows beside the name. */
+/** Phases are picked from the Phase master (Admin → Master codes); the code shows beside the name. */
 function PhaseMasterPicker({
   row,
   masters,

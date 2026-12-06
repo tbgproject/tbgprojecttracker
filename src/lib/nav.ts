@@ -5,7 +5,6 @@ import {
   FolderKanban,
   Hash,
   LayoutDashboard,
-  Layers,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -24,7 +23,13 @@ export type NavItem = {
   icon: LucideIcon;
   /** Tailwind text colour for the icon */
   color?: string;
-  requires: { module: ModuleKey; action: "view"; allScope?: boolean } | null;
+  /** `orModule`: also shown to users who can view that module (e.g. templates inside Master codes). */
+  requires: {
+    module: ModuleKey;
+    action: "view";
+    allScope?: boolean;
+    orModule?: ModuleKey;
+  } | null;
 };
 
 export type NavGroup = { label: string; items: NavItem[] };
@@ -100,18 +105,11 @@ export const NAV: NavGroup[] = [
         requires: { module: "activity", action: "view", allScope: true },
       },
       {
-        title: "Lifecycle templates",
-        href: "/admin/templates",
-        color: "text-amber-500",
-        icon: Layers,
-        requires: { module: "templates", action: "view" },
-      },
-      {
-        title: "Project codes",
-        href: "/admin/project-codes",
+        title: "Master codes",
+        href: "/admin/master-codes",
         color: "text-sky-500",
         icon: Hash,
-        requires: { module: "codeSettings", action: "view" },
+        requires: { module: "codeSettings", action: "view", orModule: "templates" },
       },
       {
         title: "Settings",
