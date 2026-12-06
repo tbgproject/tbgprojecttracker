@@ -25,15 +25,26 @@ import { UserAvatar } from "@/components/users/user-avatar";
 import { UserPicker } from "@/components/users/user-picker";
 import { api, ApiClientError, errorMessage } from "@/lib/api/client";
 import { dateKey, fmtDate } from "@/lib/dates";
-import { useProjects, useTemplates } from "@/lib/hooks/use-firestore";
+import { useCodeMasters, useLiveDoc, useProjects, useTemplates } from "@/lib/hooks/use-firestore";
 import { useDirectory } from "@/lib/hooks/use-user-directory";
 import { scopeOf } from "@/lib/permissions";
 import { weightsTotal } from "@/lib/progress";
-import { createProjectSchema, projectBasicsSchema } from "@/lib/schemas/lifecycle";
-import type { ProjectRole } from "@/lib/types";
+import {
+  buildBaseCode,
+  buildCode,
+  PROJECT_SERIAL_SCOPE,
+  serialCounterId,
+} from "@/lib/project-code";
+import {
+  codeIdentitySchema,
+  createProjectSchema,
+  projectBasicsSchema,
+} from "@/lib/schemas/lifecycle";
+import type { CodeMasterDoc, ProjectRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { PRIORITY_LABEL } from "./badges";
 import { Gantt } from "./gantt";
+import { ProjectCode } from "./project-code";
 import { cleanChecklist, newRid, PhaseEditor, reflow, type PhaseRow } from "./phase-editor";
 
 const STEPS = ["Basics", "Lifecycle & timeline", "Team"] as const;
@@ -64,6 +75,16 @@ export function ProjectWizard() {
   const [client, setClient] = useState("");
   const [managerId, setManagerId] = useState<string | null>(me.id);
   const [vendor, setVendor] = useState({ name: "", contactPerson: "", phone: "", email: "" });
+  const [projectTypeId, setProjectTypeId] = useState<string | null>(null);
+  const [pickedCompanyId, setCompanyId] = useState<string | null>(null);
+  const [projectDate, setProjectDate] = useState(dateKey());
+  const types = useCodeMasters("types");
+  const companies = useCodeMasters("companies");
+  const activeTypes = types.data.filter((t) => t.isActive);
+  const activeCompanies = companies.data.filter((c) => c.isActive);
+  // One company only → preselect it.
+  const companyId =
+    pickedCompanyId ?? (activeCompanies.length === 1 ? activeCompanies[0].id : null);
 
   // step 2
   const [templateId, setTemplateId] = useState<string | null>(null);
@@ -87,7 +108,7 @@ export function ProjectWizard() {
           [
             {
               rid: newRid(),
-              name: "Phase 1",
+              name: "",
               description: "",
               weight: 100,
               days: 14,
@@ -108,6 +129,8 @@ export function ProjectWizard() {
         t.phases.map((p) => ({
           rid: newRid(),
           key: p.key,
+          phaseMasterId: p.phaseMasterId,
+          phaseCode: p.phaseCode,
           name: p.name,
           description: p.description,
           weight: p.weight,
@@ -119,6 +142,29 @@ export function ProjectWizard() {
       ),
     );
   };
+
+  // ── live code preview (the server assigns the final serial) ──
+  const type = types.data.find((t) => t.id === projectTypeId);
+  const company = companies.data.find((c) => c.id === companyId);
+  const counter = useLiveDoc<{ value?: number }>(
+    company && projectDate
+      ? `counters/${serialCounterId(PROJECT_SERIAL_SCOPE, { projectDate, companyId: company.id })}`
+      : null,
+  );
+  const firstPhaseCode =
+    rows[0]?.phaseCode ?? (rows.length ? undefined : activeTemplates[0]?.phases[0]?.phaseCode);
+  const previewCode =
+    type && company && projectDate && !counter.loading
+      ? buildCode(
+          buildBaseCode({
+            projectDate,
+            typeCode: type.code,
+            companyCode: company.code,
+            serial: (counter.data?.value ?? 0) + 1,
+          }),
+          firstPhaseCode,
+        )
+      : null;
 
   // Team always includes the PM as manager.
   const team = useMemo(() => {
@@ -139,12 +185,19 @@ export function ProjectWizard() {
         vendor,
       });
       if (!r.success) for (const i of r.error.issues) e[i.path.join(".")] ??= i.message;
+      const c = codeIdentitySchema.safeParse({
+        projectTypeId: projectTypeId ?? "",
+        companyId: companyId ?? "",
+        projectDate,
+      });
+      if (!c.success) for (const i of c.error.issues) e[i.path.join(".")] ??= i.message;
     }
     if (s === 1) {
       if (!startDate) e.startDate = "Pick a start date";
       if (rows.length === 0) e.phases = "Choose a template or add phases";
       else if (weightsTotal(rows) !== 100) e.phases = "Phase weights must total 100";
-      else if (rows.some((r) => !r.name.trim())) e.phases = "Every phase needs a name";
+      else if (rows.some((r) => !r.phaseMasterId))
+        e.phases = "Pick every phase from the Phase master";
       else if (rows.some((r) => !r.plannedStart || !r.plannedEnd))
         e.phases = "Every phase needs dates";
     }
@@ -170,10 +223,14 @@ export function ProjectWizard() {
       client,
       managerId: managerId ?? "",
       vendor: Object.values(vendor).some(Boolean) ? vendor : null,
+      projectTypeId: projectTypeId ?? "",
+      companyId: companyId ?? "",
+      projectDate,
       templateId,
       startDate,
       phases: rows.map((r) => ({
-        key: r.key ?? r.name,
+        key: r.key ?? (r.name || "phase"),
+        phaseMasterId: r.phaseMasterId ?? "",
         name: r.name,
         description: r.description,
         weight: r.weight,
@@ -193,7 +250,13 @@ export function ProjectWizard() {
     setSubmitting(true);
     try {
       const r = await api<{ id: string; code: string }>("/api/projects", { body: parsed.data });
-      toast.success(`${r.code} · ${name} created.`);
+      if (previewCode && r.code !== previewCode) {
+        toast.success(`${name} created as ${r.code}`, {
+          description: `The preview showed ${previewCode}; another project took that number first.`,
+        });
+      } else {
+        toast.success(`${r.code} · ${name} created.`);
+      }
       router.push(`/projects/${r.id}`);
     } catch (e) {
       if (e instanceof ApiClientError && e.fields) setErrors(e.fields);
@@ -248,7 +311,8 @@ export function ProjectWizard() {
           <CardHeader>
             <CardTitle>Basics</CardTitle>
             <CardDescription>
-              The project code (TBG-0001…) is assigned automatically.
+              Type, company and project date make up the project code; the serial is assigned when
+              you create the project.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -264,6 +328,48 @@ export function ProjectWizard() {
                 />
                 <FieldError errors={[errors.name ? { message: errors.name } : undefined]} />
               </Field>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <MasterSelect
+                  id="p-type"
+                  label="Project type"
+                  value={projectTypeId}
+                  onChange={setProjectTypeId}
+                  items={activeTypes}
+                  loading={types.loading}
+                  error={errors.projectTypeId}
+                />
+                <MasterSelect
+                  id="p-company"
+                  label="Company"
+                  value={companyId}
+                  onChange={setCompanyId}
+                  items={activeCompanies}
+                  loading={companies.loading}
+                  error={errors.companyId}
+                />
+                <Field data-invalid={!!errors.projectDate}>
+                  <FieldLabel htmlFor="p-date">Project date</FieldLabel>
+                  <Input
+                    id="p-date"
+                    type="date"
+                    value={projectDate}
+                    onChange={(e) => setProjectDate(e.target.value)}
+                  />
+                  <FieldError
+                    errors={[errors.projectDate ? { message: errors.projectDate } : undefined]}
+                  />
+                </Field>
+              </div>
+              {previewCode && (
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Project code</span>
+                  <ProjectCode
+                    code={previewCode}
+                    preview
+                    names={{ type: type?.name, company: company?.name }}
+                  />
+                </div>
+              )}
               <Field>
                 <FieldLabel htmlFor="p-desc">Description</FieldLabel>
                 <Textarea
@@ -357,6 +463,12 @@ export function ProjectWizard() {
             </FieldGroup>
           </CardContent>
         </Card>
+      )}
+
+      {step > 0 && previewCode && (
+        <p className="text-muted-foreground mb-4 flex flex-wrap items-center gap-2 text-sm">
+          Project code <ProjectCode code={previewCode} preview />
+        </p>
       )}
 
       {step === 1 && (
@@ -569,5 +681,48 @@ export function ProjectWizard() {
         )}
       </div>
     </>
+  );
+}
+
+function MasterSelect({
+  id,
+  label,
+  value,
+  onChange,
+  items,
+  loading,
+  error,
+}: {
+  id: string;
+  label: string;
+  value: string | null;
+  onChange: (v: string) => void;
+  items: CodeMasterDoc[];
+  loading: boolean;
+  error?: string;
+}) {
+  return (
+    <Field data-invalid={!!error}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select value={value ?? ""} onValueChange={onChange}>
+        <SelectTrigger id={id} className="w-full" aria-invalid={!!error}>
+          <SelectValue placeholder={loading ? "Loading…" : `Choose ${label.toLowerCase()}`} />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((i) => (
+            <SelectItem key={i.id} value={i.id}>
+              <span className="text-muted-foreground font-mono text-xs">{i.code}</span>
+              {i.name}
+            </SelectItem>
+          ))}
+          {!loading && items.length === 0 && (
+            <p className="text-muted-foreground px-2 py-1.5 text-sm">
+              None yet — add them under Admin → Project codes.
+            </p>
+          )}
+        </SelectContent>
+      </Select>
+      <FieldError errors={[error ? { message: error } : undefined]} />
+    </Field>
   );
 }

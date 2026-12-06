@@ -3,6 +3,7 @@ import {
   Briefcase,
   CheckSquare,
   FolderKanban,
+  Hash,
   LayoutDashboard,
   Layers,
   ScrollText,
@@ -104,6 +105,13 @@ export const NAV: NavGroup[] = [
         color: "text-amber-500",
         icon: Layers,
         requires: { module: "templates", action: "view" },
+      },
+      {
+        title: "Project codes",
+        href: "/admin/project-codes",
+        color: "text-sky-500",
+        icon: Hash,
+        requires: { module: "codeSettings", action: "view" },
       },
       {
         title: "Settings",

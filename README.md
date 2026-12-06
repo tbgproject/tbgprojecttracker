@@ -17,7 +17,8 @@ project runs on the free **Spark** plan. Attachments are links (Drive, OneDrive�
 ```bash
 npm install
 cp .env.local.example .env.local     # then fill in the values below
-npm run seed:superadmin              # roles, lifecycle templates, first Super Admin
+npm run seed:superadmin              # roles, lifecycle templates, code masters, first Super Admin
+npm run migrate:project-codes        # only for databases created before project codes (idempotent)
 npm run deploy:rules                 # Firestore security rules
 npm run deploy:indexes               # composite indexes (see §4 if this returns 403)
 npm run dev                          # http://localhost:3000
@@ -48,6 +49,11 @@ Requirements: Node 22+, Java 11+ (only for the Firestore emulator / rules tests)
 - `npm run seed:superadmin` — idempotent. Creates the Admin / Staff / Employee roles, the three
   lifecycle templates (Web Project (Vendor-based), Simple, Event) and the Super Admin. Re-running
   never overwrites edits.
+- `npm run migrate:project-codes` — idempotent; add `-- --dry-run` to preview. Seeds the code masters
+  (types 01–04, company 01, phases 01–07), links template and project phases to the Phase master by
+  name (no match → new entry with the next free code), gives every project without a code one
+  (Project Date = `createdAt`, Type 01, Company 01, serials in `createdAt` order; the old `TBG-0001`
+  stays searchable) and recomputes `usageCount`.
 - `npm run seed:demo` — 5 demo users, 3 projects in different phases with tasks, work updates,
   issues and a timeline change. It drives the real API, so start the app first:
   ```bash
@@ -113,7 +119,22 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true npm run dev
 - Maths (progress, expected progress, health, forecast, slip) lives in `src/lib/progress.ts`;
   report aggregation in `src/lib/reports.ts`. Both are pure and unit-tested.
 
-## 8. Adding a permission module
+## 8. Project codes
+
+`2612.01.01.0001.05` = **YYMM** (Project Date) · **Type** · **Company** · **Serial** · **Phase**.
+
+- Masters live in `projectTypes`, `companies`, `phaseMasters` (Admin → _Project codes_, edited like a lifecycle template: code + name rows; permission
+  module `codeSettings`). Codes are 2 digits, unique per master; a code locks once `usageCount > 0`
+  (server-maintained). Entries are deactivated, never deleted.
+- The serial comes from `counters/projectSerial`, incremented inside the create-project
+  transaction. Scope is `PROJECT_SERIAL_SCOPE` in `src/lib/project-code.ts`
+  (`global` | `perYear` | `perCompany`).
+- `mutateProject()` keeps `code` in step with the current phase in the same transaction, appends to
+  `codeHistory` and logs `project.code_changed`. A completed project keeps its last code.
+- Only the Super Admin can change type / company / date (`POST /api/projects/[id]/code`, reason
+  required); the serial is kept.
+
+## 9. Adding a permission module
 
 1. Add one entry to `PERMISSION_MODULES` in `src/lib/permissions.ts` (key, label, actions, optional scopes).
    The admin permission matrix, presets and `useCan()` / `<Can>` pick it up automatically.
@@ -123,7 +144,7 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true npm run dev
    `firestore.rules`, a test in `tests/rules/`, then `npm run deploy:rules`.
 5. Existing roles get `false` for the new actions until an admin enables them in _Admin → Roles_.
 
-## 9. End-to-end manual test checklist
+## 10. End-to-end manual test checklist
 
 **Users & access**
 
@@ -134,6 +155,13 @@ NEXT_PUBLIC_USE_FIREBASE_EMULATORS=true npm run dev
 - [ ] As Super Admin, give the Employee _Users → View_ → their sidebar shows _Users_ without re-login. Reset to role default → it disappears.
 - [ ] Reset the Employee's password → they're signed out and must change it again. Disable → they can't sign in; history stays.
 - [ ] _Forgot password?_ on the login page sends a reset email.
+
+**Project codes**
+
+- [ ] New project with Type 01, Company 01, a Dec 2026 date → preview and final code `2612.01.01.0001.01`.
+- [ ] Complete the first phase → code becomes `2612.01.01.0001.02`; the header history lists both.
+- [ ] Create a second project → serial `0002`. ⌘K finds both with `2612.01` and `0001`.
+- [ ] Admin → Project codes: the code field of a used type is locked (tooltip); renaming works.
 
 **Projects & lifecycle**
 

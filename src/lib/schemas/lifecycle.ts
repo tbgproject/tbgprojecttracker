@@ -3,8 +3,13 @@ import { z } from "zod";
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
 export const dateSchema = dateStr;
 
+const phaseMasterId = z.string().min(1, "Pick each phase from the Phase master");
+
 export const templatePhaseSchema = z.object({
   key: z.string().min(1).max(60),
+  phaseMasterId,
+  /** Informational — the server always resolves the code from the Phase master. */
+  phaseCode: z.string().optional(),
   name: z.string().trim().min(1, "Name the phase").max(80),
   description: z.string().trim().max(500).default(""),
   weight: z.number().min(0).max(100),
@@ -14,6 +19,10 @@ export const templatePhaseSchema = z.object({
 
 const weightsTo100 = (phases: { weight: number }[]) =>
   Math.abs(phases.reduce((s, p) => s + p.weight, 0) - 100) < 0.01;
+
+const uniqueMasters = (phases: { phaseMasterId: string }[]) =>
+  new Set(phases.map((p) => p.phaseMasterId)).size === phases.length;
+const UNIQUE_MSG = "Each phase from the Phase master can be used only once";
 
 export const templateSchema = z
   .object({
@@ -25,7 +34,8 @@ export const templateSchema = z
   .refine((t) => weightsTo100(t.phases), {
     path: ["phases"],
     message: "Phase weights must total 100",
-  });
+  })
+  .refine((t) => uniqueMasters(t.phases), { path: ["phases"], message: UNIQUE_MSG });
 export type TemplateInput = z.input<typeof templateSchema>;
 
 /** A phase as edited in the wizard / phase editor (planned dates included). */
@@ -61,7 +71,20 @@ export const memberInputSchema = z.object({
   role: z.enum(["manager", "member", "viewer"]),
 });
 
+/** Fields that make up the project code (besides the serial and the phase). */
+export const codeIdentitySchema = z.object({
+  projectTypeId: z.string().min(1, "Choose a project type"),
+  companyId: z.string().min(1, "Choose a company"),
+  projectDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the project date"),
+});
+
+/** Super Admin only: change type / company / date after creation. */
+export const changeCodeIdentitySchema = codeIdentitySchema.extend({
+  reason: z.string().trim().min(5, "Explain why the code is changing").max(500),
+});
+
 export const createProjectSchema = projectBasicsSchema
+  .extend(codeIdentitySchema.shape)
   .extend({
     templateId: z.string().nullable().default(null),
     startDate: dateStr,
@@ -75,7 +98,8 @@ export const createProjectSchema = projectBasicsSchema
   .refine((p) => p.phases.every((ph) => ph.plannedEnd >= ph.plannedStart), {
     path: ["phases"],
     message: "Each phase must end on or after its start date",
-  });
+  })
+  .refine((p) => uniqueMasters(p.phases), { path: ["phases"], message: UNIQUE_MSG });
 export type CreateProjectInput = z.input<typeof createProjectSchema>;
 
 export const projectStatusSchema = z.object({
@@ -90,6 +114,7 @@ export const editPhasesSchema = z
       .array(
         z.object({
           id: z.string().optional(),
+          phaseMasterId,
           name: z.string().trim().min(1, "Name the phase").max(80),
           description: z.string().trim().max(500).default(""),
           weight: z.number().min(0).max(100),
@@ -104,7 +129,8 @@ export const editPhasesSchema = z
   .refine((p) => weightsTo100(p.phases), {
     path: ["phases"],
     message: "Phase weights must total 100",
-  });
+  })
+  .refine((p) => uniqueMasters(p.phases), { path: ["phases"], message: UNIQUE_MSG });
 
 export const phaseUpdateSchema = z.object({
   ownerId: z.string().nullable().optional(),

@@ -156,6 +156,7 @@ async function main() {
       d.data() as {
         phases: {
           key: string;
+          phaseMasterId?: string;
           name: string;
           description: string;
           weight: number;
@@ -165,6 +166,19 @@ async function main() {
       },
     ]),
   );
+
+  // Project code masters (seeded by seed:superadmin / migrate:project-codes), looked up by code.
+  const masterByCode = async (col: string) =>
+    Object.fromEntries(
+      (await db.collection(col).get()).docs.map((d) => [d.get("code") as string, d.id]),
+    );
+  const typeIds = await masterByCode("projectTypes");
+  const companyIds = await masterByCode("companies");
+  if (!companyIds["01"])
+    throw new Error(
+      "Code masters missing — run npm run seed:superadmin (or migrate:project-codes)",
+    );
+  const TYPE_FOR: Record<string, string> = { web_vendor: "01", event: "03", simple: "04" };
 
   async function createProject(opts: {
     name: string;
@@ -188,6 +202,7 @@ async function main() {
       t.phases.map((p) => ({ ...p, days: p.defaultDays })),
     ).map((p, i) => ({
       key: p.key,
+      phaseMasterId: p.phaseMasterId ?? "",
       name: p.name,
       description: p.description,
       weight: p.weight,
@@ -205,6 +220,9 @@ async function main() {
       priority: opts.priority,
       managerId: uid[opts.pm],
       vendor: opts.vendor ?? null,
+      projectTypeId: typeIds[TYPE_FOR[opts.template] ?? "01"] ?? typeIds["01"],
+      companyId: companyIds["01"],
+      projectDate: start,
       templateId: opts.template,
       startDate: start,
       phases,

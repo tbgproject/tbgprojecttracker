@@ -1,5 +1,10 @@
 import "server-only";
-import { FieldValue, type DocumentReference, type Transaction } from "firebase-admin/firestore";
+import {
+  FieldValue,
+  Timestamp,
+  type DocumentReference,
+  type Transaction,
+} from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { logActivity, type ActivityInput } from "@/lib/activity";
 import { Errors } from "@/lib/api/errors";
@@ -7,7 +12,8 @@ import type { Caller } from "@/lib/api/server";
 import { dateKey } from "@/lib/dates";
 import { can, scopeOf, type ActionOf, type ModuleKey } from "@/lib/permissions";
 import { computeRollup, phaseProgress } from "@/lib/progress";
-import type { IssueDoc, PhaseDoc, ProjectDoc, TaskDoc } from "@/lib/types";
+import { buildCode, codeSearchTerms, describeCodeChange } from "@/lib/project-code";
+import type { CodeHistoryEntry, IssueDoc, PhaseDoc, ProjectDoc, TaskDoc } from "@/lib/types";
 import { getSettings } from "./settings";
 
 export const projectRef = (pid: string) => adminDb().doc(`projects/${pid}`);
@@ -66,6 +72,8 @@ export type ProjectTxCtx = {
   issues: IssueDoc[];
   markIssue: (i: IssueDoc) => void;
   deleteIssue: (id: string) => void;
+  /** Set by the Super Admin identity change: recorded on the code history entry. */
+  codeChangeReason: string | null;
 };
 
 export const tasksCol = (pid: string) => adminDb().collection(`projects/${pid}/tasks`);
@@ -144,6 +152,7 @@ export async function mutateProject<T>(
         const i = issues.findIndex((x) => x.id === id);
         if (i >= 0) issues.splice(i, 1);
       },
+      codeChangeReason: null,
     };
 
     const result = await fn(ctx);
@@ -218,8 +227,12 @@ export async function mutateProject<T>(
       thresholds: healthThresholds,
     });
     const last = activities.at(-1);
+    const codePatch = syncProjectCode(merged, ctx, rollup.currentPhaseKey, caller.uid, (a) =>
+      activities.push({ ...a, actorId: caller.uid, projectId: pid, projectName: project.name }),
+    );
     tx.update(projectRef(pid), {
       ...ctx.projectPatch,
+      ...codePatch,
       progress: rollup.progress,
       expectedProgress: rollup.expectedProgress,
       health: rollup.health,
@@ -242,6 +255,67 @@ export async function mutateProject<T>(
     for (const n of notifications) writeNotification(tx, n);
     return result;
   });
+}
+
+/**
+ * Keeps `code` in step with the current phase (and with a changed baseCode), in the same
+ * transaction as the change that caused it. When every phase is finished the last code is kept.
+ */
+function syncProjectCode(
+  merged: ProjectDoc,
+  ctx: ProjectTxCtx,
+  currentPhaseKey: string | null,
+  uid: string,
+  log: (a: Omit<ActivityInput, "actorId" | "projectId" | "projectName">) => void,
+): Record<string, unknown> {
+  if (!merged.baseCode) return {}; // legacy project, not migrated yet
+  const cur = ctx.phases.find((p) => p.key === currentPhaseKey) ?? null;
+  const finished =
+    ctx.phases.length > 0 &&
+    ctx.phases.every((p) => p.status === "completed" || p.status === "skipped");
+  const phaseCode = finished
+    ? (merged.currentPhaseCode ?? cur?.phaseCode ?? null)
+    : (cur?.phaseCode ?? merged.currentPhaseCode ?? null);
+  const code = buildCode(merged.baseCode, phaseCode);
+  if (code === merged.code && phaseCode === (merged.currentPhaseCode ?? null)) return {};
+
+  const history = merged.codeHistory ?? [];
+  const prevPhaseName = history.at(-1)?.phaseName ?? null;
+  const phaseName = finished
+    ? (prevPhaseName ?? cur?.name ?? null)
+    : (cur?.name ?? prevPhaseName ?? null);
+  const entry: CodeHistoryEntry = {
+    code,
+    phaseCode,
+    phaseName,
+    changedAt: Timestamp.now(),
+    changedBy: uid,
+    ...(ctx.codeChangeReason ? { reason: ctx.codeChangeReason } : {}),
+  };
+  const nextHistory = code === merged.code ? history : [...history, entry];
+  if (code !== merged.code && !ctx.codeChangeReason) {
+    log({
+      type: "project.code_changed",
+      entityType: "project",
+      entityId: ctx.pid,
+      summary: `Code changed ${describeCodeChange(merged.code, code)}${
+        prevPhaseName && phaseName && prevPhaseName !== phaseName
+          ? ` (${prevPhaseName} → ${phaseName})`
+          : ""
+      }`,
+      meta: { from: merged.code, to: code, phaseCode },
+    });
+  }
+  return {
+    code,
+    currentPhaseCode: phaseCode,
+    codeHistory: nextHistory,
+    codeSearch: codeSearchTerms([
+      code,
+      ...nextHistory.map((h) => h.code),
+      merged.legacyCode ?? null,
+    ]),
+  };
 }
 
 export function writeNotification(tx: Transaction | FirebaseFirestore.WriteBatch, n: Notification) {

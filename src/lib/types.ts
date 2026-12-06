@@ -60,6 +60,9 @@ export type TemplatePhase = {
   weight: number;
   defaultDays: number;
   checklist: string[];
+  /** Phase master link (Admin → Project Code Settings → Phases). Missing only before migration. */
+  phaseMasterId?: string;
+  phaseCode?: string;
 };
 
 export type LifecycleTemplateDoc = {
@@ -75,9 +78,35 @@ export type LifecycleTemplateDoc = {
 export type ProjectRole = "manager" | "member" | "viewer";
 export type Priority = "low" | "medium" | "high" | "critical";
 
+export type CodeHistoryEntry = {
+  code: string;
+  phaseCode: string | null;
+  phaseName: string | null;
+  changedAt: TS | null;
+  changedBy: string;
+  /** Super Admin identity changes (type / company / date) carry a reason. */
+  reason?: string | null;
+};
+
 export type ProjectDoc = {
   id: string;
+  /** Full code, e.g. 2612.01.01.0001.05 (legacy "TBG-0001" until the migration runs). */
   code: string;
+  /** YYMM.TT.CC.SSSS — never changes on its own. */
+  baseCode?: string;
+  serial?: number;
+  projectTypeId?: string;
+  typeCode?: string;
+  companyId?: string;
+  companyCode?: string;
+  /** yyyy-MM-dd — drives the YYMM segment. */
+  projectDate?: string;
+  currentPhaseCode?: string | null;
+  codeHistory?: CodeHistoryEntry[];
+  /** Current + old codes and their prefixes (array-contains search). */
+  codeSearch?: string[];
+  /** Pre-migration code (TBG-0001), still searchable. */
+  legacyCode?: string | null;
   name: string;
   description: string;
   category: string;
@@ -126,6 +155,8 @@ export type PhaseDoc = {
   id: string;
   key: string;
   name: string;
+  phaseMasterId?: string | null;
+  phaseCode?: string | null;
   description: string;
   order: number;
   weight: number;
@@ -272,4 +303,17 @@ export type DeletionDoc = {
   reason: string;
   createdAt?: TS;
   dateKey: string;
+};
+
+// ─── Project code masters ────────────────────────────────────────────────────
+export type CodeMasterDoc = {
+  id: string;
+  /** 2-digit, zero-padded, unique within its master. Locked once usageCount > 0. */
+  code: string;
+  name: string;
+  isActive: boolean;
+  /** Server-maintained: projects (types / companies) or project phases (phases) using it. */
+  usageCount: number;
+  createdAt?: TS;
+  updatedAt?: TS;
 };

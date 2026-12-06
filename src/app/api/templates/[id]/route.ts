@@ -5,7 +5,8 @@ import { Errors } from "@/lib/api/errors";
 import { getCaller, handle, parseBody, requirePerm, requireSuper } from "@/lib/api/server";
 import { recordDeletion } from "@/lib/server/deletions";
 import { templateSchema } from "@/lib/schemas/lifecycle";
-import { slugKey } from "@/lib/server/projects";
+import { resolveTemplatePhases } from "@/lib/server/templates";
+import type { TemplatePhase } from "@/lib/types";
 
 /** Edits only affect future projects — existing projects hold their own copy of the phases. */
 export const PATCH = handle(async (req, ctx: RouteContext<"/api/templates/[id]">) => {
@@ -15,10 +16,13 @@ export const PATCH = handle(async (req, ctx: RouteContext<"/api/templates/[id]">
   const body = await parseBody(req, templateSchema);
   const db = adminDb();
   const ref = db.doc(`lifecycleTemplates/${id}`);
-  if (!(await ref.get()).exists) throw Errors.notFound("Template");
+  const snap = await ref.get();
+  if (!snap.exists) throw Errors.notFound("Template");
 
-  const taken = new Set<string>();
-  const phases = body.phases.map((p) => ({ ...p, key: slugKey(p.key || p.name, taken) }));
+  const phases = await resolveTemplatePhases(
+    body.phases,
+    (snap.get("phases") as TemplatePhase[] | undefined) ?? [],
+  );
   const batch = db.batch();
   batch.update(ref, { ...body, phases, updatedAt: FieldValue.serverTimestamp() });
   logActivity(batch, {

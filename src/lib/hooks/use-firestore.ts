@@ -15,8 +15,10 @@ import {
 import { db } from "@/lib/firebase/client";
 import type { Scope } from "@/lib/permissions";
 import { useMyWork } from "./use-my-work";
+import { CODE_MASTERS, type CodeMasterKind } from "@/lib/project-code";
 import type {
   ActivityDoc,
+  CodeMasterDoc,
   CommentDoc,
   DeletionDoc,
   IssueDoc,
@@ -68,6 +70,14 @@ export function useTemplates() {
   return useLiveQuery<LifecycleTemplateDoc>(
     query(collection(db, "lifecycleTemplates"), orderBy("name")),
     "templates",
+  );
+}
+
+/** Project types, companies or phases from the code masters, ordered by code. */
+export function useCodeMasters(kind: CodeMasterKind, enabled = true) {
+  return useLiveQuery<CodeMasterDoc>(
+    enabled ? query(collection(db, CODE_MASTERS[kind].collection), orderBy("code")) : null,
+    `codeMasters:${kind}:${enabled}`,
   );
 }
 

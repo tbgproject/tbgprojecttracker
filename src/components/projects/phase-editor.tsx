@@ -22,10 +22,19 @@ import { ChevronDown, GripVertical, Lock, Plus, Scale, Trash2 } from "lucide-rea
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { UserPicker } from "@/components/users/user-picker";
+import { useCodeMasters } from "@/lib/hooks/use-firestore";
 import { addDaysStr, daysBetween, equaliseWeights, weightsTotal } from "@/lib/progress";
+import type { CodeMasterDoc } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type PhaseRow = {
@@ -34,6 +43,9 @@ export type PhaseRow = {
   /** Firestore id for existing project phases */
   id?: string;
   key?: string;
+  /** Phase master link — required before saving. */
+  phaseMasterId?: string;
+  phaseCode?: string;
   name: string;
   description: string;
   weight: number;
@@ -90,6 +102,7 @@ export function PhaseEditor({
   );
   const total = weightsTotal(rows);
   const showDates = mode !== "template";
+  const masters = useCodeMasters("phases");
 
   const update = (rid: string, patch: Partial<PhaseRow>, reflowFrom?: boolean) => {
     const i = rows.findIndex((r) => r.rid === rid);
@@ -114,7 +127,7 @@ export function PhaseEditor({
       ...rows,
       {
         rid: newRid(),
-        name: `Phase ${rows.length + 1}`,
+        name: "",
         description: "",
         weight: 0,
         days: 7,
@@ -182,6 +195,9 @@ export function PhaseEditor({
                 memberIds={memberIds}
                 canRemove={rows.length > 1}
                 showOwner={showOwner}
+                masters={masters.data}
+                mastersLoading={masters.loading}
+                usedMasters={rows.filter((x) => x.rid !== r.rid).map((x) => x.phaseMasterId)}
                 onUpdate={update}
                 onRemove={remove}
               />
@@ -192,6 +208,11 @@ export function PhaseEditor({
       {rows.length === 0 && (
         <p className="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
           No phases yet. Add the first one.
+        </p>
+      )}
+      {!masters.loading && masters.data.length === 0 && (
+        <p className="text-sm text-amber-700 dark:text-amber-400">
+          No phases in the Phase master yet. Add them under Admin → Project codes.
         </p>
       )}
     </div>
@@ -207,8 +228,14 @@ function SortableRow({
   onUpdate,
   onRemove,
   showOwner,
+  masters,
+  mastersLoading,
+  usedMasters,
 }: {
   showOwner?: boolean;
+  masters: CodeMasterDoc[];
+  mastersLoading: boolean;
+  usedMasters: (string | undefined)[];
   row: PhaseRow;
   index: number;
   mode: Mode;
@@ -242,11 +269,18 @@ function SortableRow({
           <GripVertical className="size-4" />
         </button>
         <span className="text-muted-foreground w-5 text-xs tabular-nums">{index + 1}</span>
-        <Input
-          aria-label="Phase name"
-          value={row.name}
-          onChange={(e) => onUpdate(row.rid, { name: e.target.value })}
-          className="h-8 min-w-36 flex-1"
+        <PhaseMasterPicker
+          row={row}
+          masters={masters}
+          loading={mastersLoading}
+          used={usedMasters}
+          onPick={(m) =>
+            onUpdate(row.rid, {
+              phaseMasterId: m.id,
+              phaseCode: m.code,
+              name: m.name,
+            })
+          }
         />
         {row.statusLabel && (
           <Badge variant="secondary" className="shrink-0 font-normal">
@@ -393,6 +427,62 @@ function SortableRow({
         </div>
       )}
     </li>
+  );
+}
+
+/** Phases are picked from the Phase master (Admin → Project codes); the code shows beside the name. */
+function PhaseMasterPicker({
+  row,
+  masters,
+  loading,
+  used,
+  onPick,
+}: {
+  row: PhaseRow;
+  masters: CodeMasterDoc[];
+  loading: boolean;
+  used: (string | undefined)[];
+  onPick: (m: CodeMasterDoc) => void;
+}) {
+  const options = masters.filter((m) => m.isActive || m.id === row.phaseMasterId);
+  const current = masters.find((m) => m.id === row.phaseMasterId);
+  return (
+    <Select
+      value={row.phaseMasterId ?? ""}
+      onValueChange={(id) => {
+        const m = masters.find((x) => x.id === id);
+        if (m) onPick(m);
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label="Phase"
+        aria-invalid={!row.phaseMasterId}
+        className="h-8 min-w-44 flex-1"
+      >
+        <SelectValue
+          placeholder={
+            loading ? "Loading phases…" : `Pick a phase${row.name ? ` (was “${row.name}”)` : ""}`
+          }
+        >
+          {current ? (
+            <span className="flex items-center gap-2">
+              <span className="text-muted-foreground font-mono text-xs">{current.code}</span>
+              {current.name}
+            </span>
+          ) : undefined}
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((m) => (
+          <SelectItem key={m.id} value={m.id} disabled={used.includes(m.id)}>
+            <span className="text-muted-foreground font-mono text-xs">{m.code}</span>
+            {m.name}
+            {!m.isActive && <span className="text-muted-foreground text-xs">(inactive)</span>}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

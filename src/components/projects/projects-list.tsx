@@ -27,6 +27,7 @@ import { useProjects } from "@/lib/hooks/use-firestore";
 import { useRefreshRollups } from "@/lib/hooks/use-refresh-rollups";
 import { useDirectory } from "@/lib/hooks/use-user-directory";
 import { scopeOf } from "@/lib/permissions";
+import { matchesCode } from "@/lib/project-code";
 import type { Health, ProjectDoc, ProjectStatus } from "@/lib/types";
 import {
   HEALTH_META,
@@ -36,6 +37,7 @@ import {
   STATUS_LABEL,
   StatusBadge,
 } from "./badges";
+import { ProjectCode } from "./project-code";
 
 const ALL = "__all";
 const OPEN = "__open"; // everything except archived / cancelled
@@ -101,7 +103,8 @@ export function ProjectsList() {
       .filter(
         (p) =>
           !q ||
-          [p.name, p.code, p.client, p.category, p.currentPhaseName].some((f) =>
+          matchesCode(p, q) ||
+          [p.name, p.client, p.category, p.currentPhaseName].some((f) =>
             f?.toLowerCase().includes(q),
           ),
       )
@@ -126,8 +129,12 @@ export function ProjectsList() {
         col.accessor("code", {
           header: "Code",
           sortFn: "alphanumeric",
-          cell: ({ getValue }) => (
-            <span className="text-muted-foreground font-mono text-xs">{getValue()}</span>
+          cell: ({ row }) => (
+            <ProjectCode
+              code={row.original.code}
+              size="xs"
+              names={{ phase: row.original.currentPhaseName }}
+            />
           ),
         }),
         col.accessor("name", {
@@ -421,7 +428,7 @@ export function ProjectsList() {
                 <CardContent className="space-y-4">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-muted-foreground font-mono text-xs">{p.code}</p>
+                      <ProjectCode code={p.code} size="xs" />
                       <p className="truncate font-medium">{p.name}</p>
                     </div>
                     <HealthBadge health={p.health} />

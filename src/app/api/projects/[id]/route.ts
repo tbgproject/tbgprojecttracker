@@ -1,4 +1,6 @@
+import { FieldValue } from "firebase-admin/firestore";
 import { getCaller, handle, parseBody, requireSuper } from "@/lib/api/server";
+import { masterCol } from "@/lib/server/code-masters";
 import { recordDeletion } from "@/lib/server/deletions";
 import type { ProjectDoc } from "@/lib/types";
 import { Errors } from "@/lib/api/errors";
@@ -59,12 +61,24 @@ export const DELETE = handle(async (req, ctx: RouteContext<"/api/projects/[id]">
   const snap = await ref.get();
   if (!snap.exists) throw Errors.notFound("Project");
   const p = snap.data() as ProjectDoc;
-  const [tasks, issues, messages] = await Promise.all([
+  const [tasks, issues, messages, phases] = await Promise.all([
     ref.collection("tasks").count().get(),
     ref.collection("issues").count().get(),
     ref.collection("messages").count().get(),
+    ref.collection("phases").select("phaseMasterId").get(),
   ]);
   const batch = db.batch();
+  // Release code-master usage so unused codes become editable again.
+  const dec = FieldValue.increment(-1);
+  if (p.projectTypeId) batch.update(masterCol("types").doc(p.projectTypeId), { usageCount: dec });
+  if (p.companyId) batch.update(masterCol("companies").doc(p.companyId), { usageCount: dec });
+  const perPhase = new Map<string, number>();
+  for (const d of phases.docs) {
+    const mid = d.get("phaseMasterId") as string | undefined;
+    if (mid) perPhase.set(mid, (perPhase.get(mid) ?? 0) - 1);
+  }
+  for (const [mid, n] of perPhase)
+    batch.update(masterCol("phases").doc(mid), { usageCount: FieldValue.increment(n) });
   recordDeletion(batch, {
     actorId: caller.uid,
     entityType: "project",

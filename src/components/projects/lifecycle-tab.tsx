@@ -697,6 +697,8 @@ function EditPhasesContent({ onOpenChange }: { onOpenChange: (o: boolean) => voi
       rid: newRid(),
       id: p.id,
       key: p.key,
+      phaseMasterId: p.phaseMasterId ?? undefined,
+      phaseCode: p.phaseCode ?? undefined,
       name: p.name,
       description: p.description,
       weight: p.weight,
@@ -714,6 +716,7 @@ function EditPhasesContent({ onOpenChange }: { onOpenChange: (o: boolean) => voi
     const body = {
       phases: rows.map((r) => ({
         id: r.id,
+        phaseMasterId: r.phaseMasterId ?? "",
         name: r.name,
         description: r.description,
         weight: r.weight,

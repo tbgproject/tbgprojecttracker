@@ -10,6 +10,7 @@ import { UserAvatar } from "@/components/users/user-avatar";
 import { fmtDate } from "@/lib/dates";
 import { useProjectActivity, useProjectTasks } from "@/lib/hooks/use-firestore";
 import { useDirectory } from "@/lib/hooks/use-user-directory";
+import { CodeBreakdown } from "./code-breakdown";
 import { PhaseStepper } from "./phase-stepper";
 import { useProject } from "./project-context";
 
@@ -120,6 +121,7 @@ export function ProjectOverview() {
       </Card>
 
       <div className="space-y-6">
+        <CodeBreakdown project={project} phases={phases} />
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

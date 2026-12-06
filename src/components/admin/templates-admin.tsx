@@ -137,13 +137,15 @@ const toRows = (t: LifecycleTemplateDoc | null): PhaseRow[] =>
     ? t.phases.map((p) => ({
         rid: newRid(),
         key: p.key,
+        phaseMasterId: p.phaseMasterId,
+        phaseCode: p.phaseCode,
         name: p.name,
         description: p.description,
         weight: p.weight,
         days: p.defaultDays,
         checklist: p.checklist,
       }))
-    : [{ rid: newRid(), name: "Phase 1", description: "", weight: 100, days: 7, checklist: [] }];
+    : [{ rid: newRid(), name: "", description: "", weight: 100, days: 7, checklist: [] }];
 
 function TemplateEditor({
   template,
@@ -169,7 +171,8 @@ function TemplateEditor({
       description,
       isActive,
       phases: rows.map((r) => ({
-        key: r.key ?? r.name,
+        key: r.key ?? (r.name || "phase"),
+        phaseMasterId: r.phaseMasterId ?? "",
         name: r.name,
         description: r.description,
         weight: r.weight,

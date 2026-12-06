@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, FolderX, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, FolderX, Hash, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useCan } from "@/components/auth/auth-provider";
 import { ConfirmDelete } from "@/components/common/confirm-delete";
 import { api } from "@/lib/api/client";
@@ -24,6 +24,8 @@ import type { ProjectStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { HealthBadge, PhaseChip, ProgressBar, StatusBadge } from "./badges";
 import { ProjectProvider, useProject, useProjectLoader } from "./project-context";
+import { CodeIdentityDialog } from "./code-identity-dialog";
+import { CodeHistoryButton, ProjectCode } from "./project-code";
 import { EditProjectDialog, StatusDialog } from "./project-dialogs";
 import { SlipDays } from "./projects-list";
 
@@ -72,6 +74,7 @@ function Header() {
   const { isSuperAdmin } = useCan();
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [changingCode, setChangingCode] = useState(false);
 
   const statusActions: ProjectStatus[] = (
     (p.status === "archived"
@@ -92,7 +95,10 @@ function Header() {
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-muted-foreground font-mono text-sm">{p.code}</span>
+            <span className="inline-flex items-center gap-0.5">
+              <ProjectCode code={p.code} highlightPhase names={{ phase: p.currentPhaseName }} />
+              <CodeHistoryButton history={p.codeHistory} />
+            </span>
             <StatusBadge status={p.status} />
             <HealthBadge health={p.health} />
           </div>
@@ -139,6 +145,11 @@ function Header() {
                   {isSuperAdmin && (
                     <>
                       <DropdownMenuSeparator />
+                      {p.baseCode && (
+                        <DropdownMenuItem onSelect={() => setChangingCode(true)}>
+                          <Hash /> Change project code…
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
                         <Trash2 /> Delete project permanently
                       </DropdownMenuItem>
@@ -195,6 +206,7 @@ function Header() {
         </div>
       </div>
       <EditProjectDialog project={p} open={editing} onOpenChange={setEditing} />
+      <CodeIdentityDialog project={p} open={changingCode} onOpenChange={setChangingCode} />
       <ConfirmDelete
         open={deleting}
         onOpenChange={setDeleting}

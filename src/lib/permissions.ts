@@ -140,6 +140,15 @@ export const PERMISSION_MODULES = [
     ],
   },
   {
+    key: "codeSettings",
+    label: "Project code settings",
+    description: "Project types, companies and phase codes",
+    actions: [
+      { key: "view", label: "View" },
+      { key: "edit", label: "Edit" },
+    ],
+  },
+  {
     key: "activity",
     label: "Activity log",
     description: "Audit trail",
@@ -261,7 +270,7 @@ function build(
   return normalize(map);
 }
 
-const ADMIN_ONLY = new Set(["users", "roles", "templates"]);
+const ADMIN_ONLY = new Set(["users", "roles", "templates", "codeSettings"]);
 
 export const PRESETS = {
   readOnly: {
@@ -298,7 +307,7 @@ export const PRESETS = {
     description: "Runs projects end to end. No user or role admin.",
     map: () =>
       build((m) =>
-        m.key === "users" || m.key === "roles"
+        m.key === "users" || m.key === "roles" || m.key === "codeSettings"
           ? { actions: ["view"] }
           : { actions: m.actions.map((a) => a.key), scope: "all" },
       ),

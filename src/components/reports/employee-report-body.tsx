@@ -21,6 +21,8 @@ import {
 } from "@/lib/reports";
 import type { ActivityDoc, UserDoc } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useProjectCodes } from "@/lib/hooks/use-project-codes";
+import { ProjectCode } from "@/components/projects/project-code";
 import { DailyActivityChart, ShareDonut } from "./charts";
 import { KpiBoard } from "./kpi-board";
 import { ReportSection } from "./report-document";
@@ -260,6 +262,7 @@ function ProjectBreakdown({
   total: number;
   print: boolean;
 }) {
+  const codes = useProjectCodes();
   const [open, setOpen] = useState<Set<string>>(new Set());
   if (rows.length === 0) {
     return (
@@ -280,7 +283,8 @@ function ProjectBreakdown({
       <table className="w-full text-sm">
         <thead className="bg-muted/50 text-muted-foreground text-[11px] uppercase">
           <tr>
-            <th className="px-4 py-2.5 text-left font-medium">Project</th>
+            <th className="px-4 py-2.5 text-left font-medium">Code</th>
+            <th className="px-3 py-2.5 text-left font-medium">Project</th>
             <th className="px-3 py-2.5 text-left font-medium">Share</th>
             <th className="px-3 py-2.5 text-right font-medium">Tasks done</th>
             <th className="px-3 py-2.5 text-right font-medium">Updates</th>
@@ -298,6 +302,9 @@ function ProjectBreakdown({
               <Fragment key={r.projectId}>
                 <tr className="border-t">
                   <td className="px-4 py-2.5">
+                    <ProjectCode code={codes.get(r.projectId)} size="xs" />
+                  </td>
+                  <td className="px-3 py-2.5">
                     <button
                       type="button"
                       className="flex items-center gap-2 font-medium hover:underline"
@@ -337,7 +344,7 @@ function ProjectBreakdown({
                 </tr>
                 {expanded && (
                   <tr className="bg-muted/30 border-t">
-                    <td colSpan={7} className="px-4 py-3 text-xs leading-relaxed">
+                    <td colSpan={8} className="px-4 py-3 text-xs leading-relaxed">
                       {notable.length === 0 ? (
                         <span className="text-muted-foreground">
                           Only minor activity (comments, edits).

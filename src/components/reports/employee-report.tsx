@@ -20,6 +20,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Briefcase as BriefcaseIcon } from "lucide-react";
 import { fmtDate, fmtDateTime, toDate } from "@/lib/dates";
 import { downloadXlsx } from "@/lib/export-xlsx";
+import { useProjectCodes } from "@/lib/hooks/use-project-codes";
 import { useDirectory } from "@/lib/hooks/use-user-directory";
 import { byPerson, byProject, kpisFor, type ActivityLike } from "@/lib/reports";
 import { SinglePersonReport, TeamComparison } from "./employee-report-body";
@@ -32,6 +33,7 @@ const ALL_PROJECTS = "__all";
 export function EmployeeReport() {
   const r = useEmployeeReport();
   const dir = useDirectory();
+  const codes = useProjectCodes();
   const [exporting, setExporting] = useState(false);
   const label = r.team ? "All people" : (r.personDoc?.fullName ?? "Person");
 
@@ -76,6 +78,7 @@ export function EmployeeReport() {
               })(),
             ],
             columns: [
+              { header: "Code", key: "code", width: 22 },
               { header: "Project", key: "projectName", width: 32 },
               { header: "Tasks completed", key: "tasksCompleted" },
               { header: "Updates", key: "updatesPosted" },
@@ -83,7 +86,11 @@ export function EmployeeReport() {
               { header: "Hours", key: "hoursLogged" },
               { header: "Last activity", key: "lastActivity", width: 14 },
             ],
-            rows: byProject(items).map((p) => ({ ...p, lastActivity: fmtDate(p.lastActivity) })),
+            rows: byProject(items).map((p) => ({
+              ...p,
+              code: codes.get(p.projectId) ?? "",
+              lastActivity: fmtDate(p.lastActivity),
+            })),
           };
       await downloadXlsx(
         `TBG-employee-report-${label.replace(/\s+/g, "-")}-${r.range.from}-to-${r.range.to}`,
@@ -94,6 +101,7 @@ export function EmployeeReport() {
             columns: [
               { header: "Date", key: "date", width: 18 },
               { header: "Person", key: "person", width: 24 },
+              { header: "Code", key: "code", width: 22 },
               { header: "Project", key: "project", width: 28 },
               { header: "Type", key: "type", width: 20 },
               { header: "What", key: "summary", width: 80 },
@@ -101,6 +109,7 @@ export function EmployeeReport() {
             rows: r.activity.map((a) => ({
               date: fmtDateTime(toDate(a.createdAt)),
               person: dir.name(a.actorId),
+              code: (a.projectId && codes.get(a.projectId)) ?? "",
               project: a.projectName ?? "",
               type: a.type,
               summary: a.summary,

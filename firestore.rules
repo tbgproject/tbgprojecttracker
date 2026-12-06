@@ -69,6 +69,20 @@ service cloud.firestore {
     match /settings/{id} {
       allow read: if isActive();
     }
+    // Project code masters: readable by active users (pickers, code chips); written only via the API.
+    match /projectTypes/{id} {
+      allow read: if isActive();
+    }
+    match /companies/{id} {
+      allow read: if isActive();
+    }
+    match /phaseMasters/{id} {
+      allow read: if isActive();
+    }
+    // Serial counters: read-only, so the new-project form can preview the next code.
+    match /counters/{id} {
+      allow read: if isActive();
+    }
     // Audit log of deletions.
     match /deletions/{id} {
       allow read: if isSuper() || (perm('activity', 'view') && scope('activity') == 'all');

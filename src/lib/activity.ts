@@ -14,6 +14,7 @@ export type ActivityEntityType =
   | "user"
   | "role"
   | "template"
+  | "codeMaster"
   | "message"
   | "comment";
 

@@ -7,6 +7,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { PRESETS, SYSTEM_ROLES, computeEffective } from "../src/lib/permissions";
 import { dateKey } from "../src/lib/dates";
+import { linkTemplatePhases, seedMasters } from "./lib/project-codes";
 import { SEED_TEMPLATES } from "./templates-data";
 
 function need(name: string): string {
@@ -66,6 +67,11 @@ async function main() {
     });
     console.log(`✓ template ${t.name} created`);
   }
+
+  // 1c. Project code masters, and template phases linked to the Phase master.
+  const log = (m: string) => console.log(m);
+  await seedMasters(db, { dryRun: false, log });
+  await linkTemplatePhases(db, { dryRun: false, log });
 
   // 2. Auth user.
   let uid: string;

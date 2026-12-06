@@ -63,7 +63,7 @@ export function ManagementReport() {
             `Generated ${fmtDateTime(new Date())}`,
           ],
           columns: [
-            { header: "Code", key: "code", width: 11 },
+            { header: "Code", key: "code", width: 22 },
             { header: "Project", key: "name", width: 30 },
             { header: "Manager", key: "manager", width: 22 },
             { header: "Status", key: "status" },
@@ -98,10 +98,15 @@ export function ManagementReport() {
         {
           name: "Attention needed",
           columns: [
+            { header: "Code", key: "code", width: 22 },
             { header: "Project", key: "project", width: 30 },
             { header: "What", key: "text", width: 80 },
           ],
-          rows: attention.map((a) => ({ project: a.project.name, text: a.text })),
+          rows: attention.map((a) => ({
+            code: a.project.code,
+            project: a.project.name,
+            text: a.text,
+          })),
         },
       ]);
     } catch {

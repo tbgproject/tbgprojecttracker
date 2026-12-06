@@ -21,7 +21,8 @@
     "deploy:rules": "tsx --env-file=.env.local scripts/deploy-rules.ts",
     "deploy:indexes": "tsx --env-file=.env.local scripts/deploy-indexes.ts",
     "test:rules": "firebase emulators:exec --only firestore --project demo-tbg-rules \"vitest run -c vitest.rules.config.ts\"",
-    "seed:history": "tsx --env-file=.env.local scripts/seed-report-history.ts"
+    "seed:history": "tsx --env-file=.env.local scripts/seed-report-history.ts",
+    "migrate:project-codes": "tsx --env-file=.env.local scripts/migrate-project-codes.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

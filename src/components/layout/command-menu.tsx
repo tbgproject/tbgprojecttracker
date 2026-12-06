@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bug, FolderKanban, ListChecks, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { defaultFilter } from "cmdk";
 import {
+  Command,
   CommandDialog,
   CommandEmpty,
   CommandGroup,
@@ -16,6 +18,16 @@ import { useCan, useMe } from "@/components/auth/auth-provider";
 import { useMyIssues, useMyTasks, useProjects } from "@/lib/hooks/use-firestore";
 import { NAV } from "@/lib/nav";
 import { scopeOf } from "@/lib/permissions";
+
+/**
+ * Code-like queries ("0001", "2612.01") match as plain substrings so they don't fuzzy-match other
+ * codes; everything else uses cmdk's fuzzy scoring.
+ */
+function searchFilter(value: string, search: string, keywords?: string[]) {
+  const q = search.trim().toLowerCase();
+  if (/^[\d.]{2,}$/.test(q)) return value.toLowerCase().includes(q) ? 1 : 0;
+  return defaultFilter(value, search, keywords);
+}
 
 /** ⌘K: pages, projects you can see, and tasks / issues assigned to you. Subscribes only while open. */
 export function CommandMenu({ variant = "topbar" }: { variant?: "topbar" | "sidebar" }) {
@@ -82,67 +94,69 @@ export function CommandMenu({ variant = "topbar" }: { variant?: "topbar" | "side
         title="Search"
         description="Search projects, tasks, issues and pages"
       >
-        <CommandInput placeholder="Search projects, tasks, issues, pages…" />
-        <CommandList>
-          <CommandEmpty>No results found.</CommandEmpty>
-          {liveProjects.length > 0 && (
-            <CommandGroup heading="Projects">
-              {liveProjects.map((p) => (
-                <CommandItem
-                  key={p.id}
-                  value={`project ${p.code} ${p.name} ${p.client}`}
-                  onSelect={() => go(`/projects/${p.id}`)}
-                >
-                  <FolderKanban className="size-4" />
-                  <span className="flex-1 truncate">{p.name}</span>
-                  <span className="text-muted-foreground font-mono text-xs">{p.code}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          {openTasks.length > 0 && (
-            <CommandGroup heading="My tasks">
-              {openTasks.map((t) => (
-                <CommandItem
-                  key={t.id}
-                  value={`task ${t.title} ${t.projectName}`}
-                  onSelect={() => go(`/projects/${t.projectId}/tasks?task=${t.id}`)}
-                >
-                  <ListChecks className="size-4" />
-                  <span className="flex-1 truncate">{t.title}</span>
-                  <span className="text-muted-foreground truncate text-xs">{t.projectName}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          {openIssues.length > 0 && (
-            <CommandGroup heading="My issues">
-              {openIssues.map((x) => (
-                <CommandItem
-                  key={x.id}
-                  value={`issue #${x.number} ${x.title} ${x.projectName}`}
-                  onSelect={() => go(`/projects/${x.projectId}/issues?issue=${x.id}`)}
-                >
-                  <Bug className="size-4" />
-                  <span className="flex-1 truncate">
-                    #{x.number} {x.title}
-                  </span>
-                  <span className="text-muted-foreground truncate text-xs">{x.projectName}</span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          {groups.map((group) => (
-            <CommandGroup key={group.label} heading={group.label}>
-              {group.items.map((item) => (
-                <CommandItem key={item.href} value={item.title} onSelect={() => go(item.href)}>
-                  <item.icon className="size-4" />
-                  {item.title}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ))}
-        </CommandList>
+        <Command filter={searchFilter}>
+          <CommandInput placeholder="Search projects, tasks, issues, pages or a project code…" />
+          <CommandList>
+            <CommandEmpty>No results found.</CommandEmpty>
+            {liveProjects.length > 0 && (
+              <CommandGroup heading="Projects">
+                {liveProjects.map((p) => (
+                  <CommandItem
+                    key={p.id}
+                    value={`project ${p.code} ${(p.codeSearch ?? []).join(" ")} ${p.legacyCode ?? ""} ${p.name} ${p.client} ${p.id}`}
+                    onSelect={() => go(`/projects/${p.id}`)}
+                  >
+                    <FolderKanban className="size-4" />
+                    <span className="flex-1 truncate">{p.name}</span>
+                    <span className="text-muted-foreground font-mono text-xs">{p.code}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+            {openTasks.length > 0 && (
+              <CommandGroup heading="My tasks">
+                {openTasks.map((t) => (
+                  <CommandItem
+                    key={t.id}
+                    value={`task ${t.title} ${t.projectName}`}
+                    onSelect={() => go(`/projects/${t.projectId}/tasks?task=${t.id}`)}
+                  >
+                    <ListChecks className="size-4" />
+                    <span className="flex-1 truncate">{t.title}</span>
+                    <span className="text-muted-foreground truncate text-xs">{t.projectName}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+            {openIssues.length > 0 && (
+              <CommandGroup heading="My issues">
+                {openIssues.map((x) => (
+                  <CommandItem
+                    key={x.id}
+                    value={`issue #${x.number} ${x.title} ${x.projectName}`}
+                    onSelect={() => go(`/projects/${x.projectId}/issues?issue=${x.id}`)}
+                  >
+                    <Bug className="size-4" />
+                    <span className="flex-1 truncate">
+                      #{x.number} {x.title}
+                    </span>
+                    <span className="text-muted-foreground truncate text-xs">{x.projectName}</span>
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            )}
+            {groups.map((group) => (
+              <CommandGroup key={group.label} heading={group.label}>
+                {group.items.map((item) => (
+                  <CommandItem key={item.href} value={item.title} onSelect={() => go(item.href)}>
+                    <item.icon className="size-4" />
+                    {item.title}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            ))}
+          </CommandList>
+        </Command>
       </CommandDialog>
     </>
   );

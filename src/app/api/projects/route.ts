@@ -1,15 +1,26 @@
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { logActivity } from "@/lib/activity";
 import { Errors } from "@/lib/api/errors";
 import { getCaller, handle, parseBody, requirePerm } from "@/lib/api/server";
 import { dateKey } from "@/lib/dates";
 import { computeRollup, plannedEnd, type PhaseCalc } from "@/lib/progress";
+import {
+  buildBaseCode,
+  buildCode,
+  codeSearchTerms,
+  PROJECT_SERIAL_SCOPE,
+  serialCounterId,
+} from "@/lib/project-code";
 import { createProjectSchema } from "@/lib/schemas/lifecycle";
+import { bumpUsage, readMasters, usageDelta } from "@/lib/server/code-masters";
 import { slugKey, writeNotification } from "@/lib/server/projects";
 import type { PhaseDoc, ProjectRole } from "@/lib/types";
 
-/** Create a project: phases are copied from the wizard (not linked to the template), baseline saved. */
+/**
+ * Create a project: phases are copied from the wizard (not linked to the template), baseline saved.
+ * The project code is generated here, inside the transaction, from an atomic serial counter.
+ */
 export const POST = handle(async (req) => {
   const caller = await getCaller(req);
   requirePerm(caller, "projects", "create", "create projects");
@@ -39,6 +50,8 @@ export const POST = handle(async (req) => {
     id: db.collection(`projects/${projectRef.id}/phases`).doc().id,
     key: slugKey(p.key || p.name, taken),
     name: p.name,
+    phaseMasterId: p.phaseMasterId,
+    phaseCode: null, // resolved from the Phase master inside the transaction
     description: p.description,
     order: i,
     weight: p.weight,
@@ -65,17 +78,75 @@ export const POST = handle(async (req) => {
     completedBy: null,
   }));
   const baselineEnd = plannedEnd(phases as PhaseCalc[]);
-  const rollup = computeRollup({ status: "active", phases, baselineEndDate: baselineEnd, today });
 
   const code = await db.runTransaction(async (tx) => {
-    const counterRef = db.doc("counters/projects");
+    // ── reads (all before any write) ──
+    const [types, companies, phaseMasters] = await Promise.all([
+      readMasters(tx, "types", [body.projectTypeId]),
+      readMasters(tx, "companies", [body.companyId]),
+      readMasters(
+        tx,
+        "phases",
+        phases.map((p) => p.phaseMasterId!),
+      ),
+    ]);
+    const counterRef = db.doc(
+      `counters/${serialCounterId(PROJECT_SERIAL_SCOPE, { projectDate: body.projectDate, companyId: body.companyId })}`,
+    );
     const c = await tx.get(counterRef);
-    const next = ((c.data()?.value as number) ?? 0) + 1;
-    const code = `TBG-${String(next).padStart(4, "0")}`;
-    tx.set(counterRef, { value: next }, { merge: true });
+
+    // ── code ──
+    const serial = ((c.data()?.value as number) ?? 0) + 1;
+    const type = types.get(body.projectTypeId)!;
+    const company = companies.get(body.companyId)!;
+    for (const p of phases) {
+      const m = phaseMasters.get(p.phaseMasterId!)!;
+      p.phaseCode = m.code;
+      p.name = m.name;
+    }
+    const baseCode = buildBaseCode({
+      projectDate: body.projectDate,
+      typeCode: type.code,
+      companyCode: company.code,
+      serial,
+    });
+    const firstPhase = phases[0];
+    const code = buildCode(baseCode, firstPhase.phaseCode);
+
+    // ── writes ──
+    tx.set(counterRef, { value: serial, scope: PROJECT_SERIAL_SCOPE }, { merge: true });
+    bumpUsage(tx, "types", usageDelta([], [type.id]));
+    bumpUsage(tx, "companies", usageDelta([], [company.id]));
+    bumpUsage(
+      tx,
+      "phases",
+      usageDelta(
+        [],
+        phases.map((p) => p.phaseMasterId),
+      ),
+    );
 
     tx.set(projectRef, {
       code,
+      baseCode,
+      serial,
+      projectTypeId: type.id,
+      typeCode: type.code,
+      companyId: company.id,
+      companyCode: company.code,
+      projectDate: body.projectDate,
+      currentPhaseCode: firstPhase.phaseCode,
+      codeHistory: [
+        {
+          code,
+          phaseCode: firstPhase.phaseCode,
+          phaseName: firstPhase.name,
+          changedAt: Timestamp.now(),
+          changedBy: caller.uid,
+        },
+      ],
+      codeSearch: codeSearchTerms([code]),
+      legacyCode: null,
       name: body.name,
       description: body.description,
       category: body.category,
@@ -89,7 +160,8 @@ export const POST = handle(async (req) => {
       memberIds,
       memberRoles,
       templateId: body.templateId,
-      ...rollup,
+      // after phase names were taken from the Phase master
+      ...computeRollup({ status: "active", phases, baselineEndDate: baselineEnd, today }),
       phaseCount: phases.length,
       taskCounts: { total: 0, done: 0, overdue: 0 },
       issueCounts: { open: 0, critical: 0, resolved: 0 },
@@ -109,7 +181,7 @@ export const POST = handle(async (req) => {
       entityType: "project",
       entityId: projectRef.id,
       summary: `created project ${code} · ${body.name} with ${phases.length} phases`,
-      meta: { code, templateId: body.templateId },
+      meta: { code, baseCode, serial, templateId: body.templateId },
     });
     if (startNow) {
       logActivity(tx, {

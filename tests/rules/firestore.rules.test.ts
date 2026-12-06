@@ -110,6 +110,28 @@ beforeEach(async () => {
       summary: "did p2 thing",
     });
     await setDoc(doc(db, "users/emp/notifications/n1"), { title: "Hi", read: false });
+    await setDoc(doc(db, "projectTypes/t1"), { code: "01", name: "Website", isActive: true });
+    await setDoc(doc(db, "companies/c1"), { code: "01", name: "TBG", isActive: true });
+    await setDoc(doc(db, "phaseMasters/m1"), { code: "01", name: "Vendor Hunting" });
+    await setDoc(doc(db, "counters/projectSerial"), { value: 7 });
+  });
+});
+
+describe("project code masters", () => {
+  it("active users read masters and the serial counter", async () => {
+    await assertSucceeds(getDoc(doc(as("emp"), "projectTypes/t1")));
+    await assertSucceeds(getDocs(collection(as("emp"), "companies")));
+    await assertSucceeds(getDoc(doc(as("emp"), "phaseMasters/m1")));
+    await assertSucceeds(getDoc(doc(as("emp"), "counters/projectSerial")));
+  });
+  it("disabled and signed-out users can't", async () => {
+    await assertFails(getDoc(doc(as("gone"), "projectTypes/t1")));
+    await assertFails(getDoc(doc(as(null), "counters/projectSerial")));
+  });
+  it("nobody writes masters or counters directly — not even the super admin", async () => {
+    await assertFails(setDoc(doc(as("super"), "projectTypes/t2"), { code: "02", name: "X" }));
+    await assertFails(updateDoc(doc(as("super"), "companies/c1"), { code: "02" }));
+    await assertFails(setDoc(doc(as("super"), "counters/projectSerial"), { value: 1 }));
   });
 });
 
@@ -131,7 +153,10 @@ describe("users", () => {
     );
     await assertFails(updateDoc(doc(as("emp"), "users/emp"), { isSuperAdmin: true }));
     await assertFails(
-      updateDoc(doc(as("emp"), "users/emp"), { avatarColor: "#000000", updatedAt: serverTimestamp() }),
+      updateDoc(doc(as("emp"), "users/emp"), {
+        avatarColor: "#000000",
+        updatedAt: serverTimestamp(),
+      }),
     );
     await assertFails(
       updateDoc(doc(as("emp"), "users/emp"), {
